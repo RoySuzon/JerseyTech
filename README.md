@@ -6,6 +6,8 @@ apparel, posters and developer-themed branding.
 
 ![Specimen](dist/specimen.png)
 
+![Jersey numbers 01-10](dist/numbers.png)
+
 ## Fonts
 
 | File | Style |
@@ -42,7 +44,7 @@ python render_specimen.py     # writes dist/specimen.png
   always sit in the middle of each stroke.
 - `build_font.py` turns the geometry into TrueType (`glyf`) and OpenType CFF outlines
   with fontTools and builds both the Regular and Solid families.
-- `render_specimen.py` renders the poster specimen sheet.
+- `render_specimen.py` renders the poster specimen sheet and the 01–10 jersey number sheet.
 
 ## Metrics
 

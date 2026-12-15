@@ -87,7 +87,7 @@ class Glyph:
     """Container for a glyph's skeleton description."""
 
     def __init__(self, w, strokes, traces=None, pads=(), nodes=(), polys=(),
-                 cuts=(), clip_y=None, notrace=False):
+                 cuts=(), clip_y=None, notrace=False, deco=()):
         self.w = w
         self.strokes = list(strokes)          # [(pts, width)]
         self.traces = traces                  # None -> use stroke skeletons
@@ -97,6 +97,7 @@ class Glyph:
         self.cuts = list(cuts)                # polygons subtracted from silhouette
         self.clip_y = clip_y                  # (ymin, ymax)
         self.notrace = notrace
+        self.deco = list(deco)                # thin line-art added after styling
 
     def silhouette(self, default_clip):
         parts = [stroke(p, w) for p, w in self.strokes] + self.polys
@@ -134,6 +135,8 @@ def _pad_shape(kind, k):
     """Component shape in local coordinates (x along the trace, y across it)."""
     if kind == "R":      # resistor / chip pad
         return sbox(-38 * k, -14 * k, 38 * k, 14 * k)
+    if kind == "B":      # big side pad (numerals)
+        return sbox(-52 * k, -19 * k, 52 * k, 19 * k)
     if kind == "r":      # small square pad
         return sbox(-17 * k, -13 * k, 17 * k, 13 * k)
     if kind == "H":      # hatch coil ////
@@ -193,7 +196,7 @@ def stylize(g: Glyph, sil, st: Style):
         if ti >= len(originals):
             continue
         L = originals[ti]
-        d = L.length * t
+        d = L.project(Point(t)) if isinstance(t, tuple) else L.length * t
         p = L.interpolate(d)
         a = L.interpolate(max(0.0, d - 3))
         b = L.interpolate(min(L.length, d + 3))
@@ -213,7 +216,7 @@ def stylize(g: Glyph, sil, st: Style):
     if holes:
         circuit = circuit.difference(unary_union(holes))
     circuit = circuit.intersection(region)
-    return unary_union(parts + [circuit]).buffer(0)
+    return unary_union(parts + [circuit] + g.deco).buffer(0)
 
 
 # ---------------------------------------------------------------------------
@@ -590,81 +593,108 @@ def build_lowercase():
 # ---------------------------------------------------------------------------
 
 def build_numerals():
+    """Tall, condensed jersey numerals (double line + circuit), matching the
+    Jersey Number Design sheet: width is about 0.65 x height."""
     H = CAP_H
-    S = 158
-    h = S / 2          # 79
-    yt, yb = H - h, h
-    c = 70
+    S = 140
+    h = S / 2              # 70
+    yt, yb = H - h, h      # 650, 70
+    c = 80
     G = {}
 
-    # 0 (with slash)
-    w = 540
-    G["0"] = Glyph(w, [(octo(h, yb, w - h, yt, 100), S), ([(w - h - 40, yt - 40), (h + 40, yb + 40)], 70)],
-                   traces=[octo(h, yb, w - h, yt, 100)],
-                   pads=[(0, 0.125, "r"), (0, 0.375, "R"), (0, 0.625, "r"), (0, 0.875, "R")])
+    def ghost_slash(p, q, cbox, w=40, line=7):
+        """Thin outlined diagonal floating inside a counter (the zero's slash)."""
+        bar = LineString([p, q]).buffer(w / 2, cap_style="flat")
+        ring = bar.difference(bar.buffer(-line, **MITRE))
+        return ring.intersection(cbox)
 
-    # 1
-    w = 420
-    sx = 250
-    G["1"] = Glyph(w, [([(sx, 0), (sx, H)], S), ([(sx, yt - 20), (60, 540)], 128), ([(40, 66), (w, 66)], 132)],
-                   traces=[[(sx, -40), (sx, H + 40)], [(sx, yt - 20), (40, 535)], [(0, 66), (w, 66)]],
-                   pads=[(0, 0.55, "H"), (2, 0.5, "r")])
+    # 0 ---------------------------------------------------------------
+    w = 470
+    ring = octo(h, yb, w - h, yt, 100)
+    counter = Polygon(octo(S, S, w - S, H - S, 62)[:-1])
+    G["0"] = Glyph(w, [(ring, S)],
+                   pads=[(0, (w / 2, yt), "r"), (0, (w / 2, yb), "r"),
+                         (0, (h, H / 2), "B"), (0, (w - h, H / 2), "B")],
+                   deco=[ghost_slash((w - S - 4, H - S - 70), (S + 4, S + 70), counter)])
 
-    # 2
-    w = 530
+    # 1 ---------------------------------------------------------------
+    w = 360
+    sx = 215
+    flag = [(sx, yt - 10), (50, 545)]
+    base = [(0, 62), (w, 62)]
+    G["1"] = Glyph(w, [([(sx, 0), (sx, H)], S), (flag, 116), (base, 124)],
+                   traces=[[(sx, 62), (sx, H + 40)], [(sx, yt - 10), (30, 538)], [(-40, 62), (w + 40, 62)]],
+                   pads=[(0, (sx, 400), "H"), (2, (sx, 62), "r")])
+
+    # 2 ---------------------------------------------------------------
+    w = 470
     pth = [(h, 470), (h, yt - c), (h + c, yt), (w - h - c, yt), (w - h, yt - c), (w - h, 445),
            (h, 205), (h, yb), (w, yb)]
-    G["2"] = Glyph(w, [(pth, S)], pads=[(0, 0.2, "r"), (0, 0.43, "T"), (0, 0.6, "R"), (0, 0.9, "H")])
+    G["2"] = Glyph(w, [(pth, S)],
+                   pads=[(0, (w / 2, yt), "r"), (0, (w - h, 545), "T"), (0, (w / 2, 325), "R"),
+                         (0, (w / 2 + 30, yb), "H")])
 
-    # 3
-    w = 530
+    # 3 ---------------------------------------------------------------
+    w = 470
     ym = 385
-    p1 = [(h, 500), (h, yt - c), (h + c, yt), (w - h - c, yt), (w - h, yt - c), (w - h, ym + 50),
-          (w - h - 50, ym), (190, ym)]
-    p2 = [(190, ym), (w - h - 50, ym), (w - h, ym - 50), (w - h, yb + c), (w - h - c, yb),
-          (h + c, yb), (h, yb + c), (h, 215)]
-    G["3"] = Glyph(w, [(p1, S), (p2, S)], pads=[(0, 0.35, "r"), (1, 0.33, "R"), (1, 0.7, "O")])
+    p1 = [(h, 495), (h, yt - c), (h + c, yt), (w - h - c, yt), (w - h, yt - c), (w - h, ym + 45),
+          (w - h - 45, ym), (165, ym)]
+    p2 = [(165, ym), (w - h - 45, ym), (w - h, ym - 45), (w - h, yb + c), (w - h - c, yb),
+          (h + c, yb), (h, yb + c), (h, 220)]
+    G["3"] = Glyph(w, [(p1, S), (p2, S)],
+                   pads=[(0, (w / 2, yt), "r"), (0, (w - h, 545), "T"), (1, (w - h, 230), "R"),
+                         (1, (w / 2, yb), "r")])
 
-    # 4
-    w = 560
-    sx = w - 150
-    G["4"] = Glyph(w, [([(sx, 0), (sx, H)], S), ([(sx + 20, H - 30), (h, 300), (h, 220), (w, 220)], 140)],
-                   traces=[[(sx, -40), (sx, H + 40)], [(sx, H - 30), (h, 300), (h, 220), (w + 40, 220)]],
-                   pads=[(1, 0.35, "R"), (0, 0.18, "r"), (1, 0.85, "O")])
+    # 4 ---------------------------------------------------------------
+    w = 500
+    sx = w - 125
+    diag = [(sx + 10, H - 25), (h, 300), (h, 225), (w, 225)]
+    G["4"] = Glyph(w, [([(sx, 0), (sx, H)], 132), (diag, 122)],
+                   traces=[[(sx, -40), (sx, H + 40)], [(sx, H - 25), (h, 300), (h, 225), (w + 40, 225)]],
+                   pads=[(1, 0.3, "R"), (0, (sx, 545), "H"), (0, (sx, 95), "r"),
+                         (1, (190, 225), "O"), (1, (240, 225), "O")])
 
-    # 5
-    w = 530
+    # 5 ---------------------------------------------------------------
+    w = 470
     ym = 430
-    pth = [(w - 10, yt), (h, yt), (h, ym), (w - h - c, ym), (w - h, ym - c), (w - h, yb + c),
-           (w - h - c, yb), (h + c, yb), (h, yb + c), (h, 210)]
-    G["5"] = Glyph(w, [(pth, S)], pads=[(0, 0.08, "H"), (0, 0.55, "R"), (0, 0.75, "r")])
+    pth = [(w - 5, yt), (h, yt), (h, ym), (w - h - c, ym), (w - h, ym - c), (w - h, yb + c),
+           (w - h - c, yb), (h + c, yb), (h, yb + c), (h, 215)]
+    G["5"] = Glyph(w, [(pth, S)],
+                   pads=[(0, (w / 2 + 55, yt), "H"), (0, (h, 545), "O"), (0, (w - h, 245), "R"),
+                         (0, (w / 2, yb), "r")])
 
-    # 6
-    w = 540
-    yr = 405
-    pth = [(w - h, 530), (w - h, yt - c), (w - h - c, yt), (h + c, yt), (h, yt - c), (h, yb + 1)]
-    G["6"] = Glyph(w, [(pth, S), (dbox(h, yb, w - h, yr, c), S)],
-                   traces=[pth, dbox(h, yb, w - h, yr, c)],
-                   pads=[(0, 0.75, "R"), (1, 0.4, "R"), (1, 0.15, "r")])
+    # 6 ---------------------------------------------------------------
+    w = 470
+    yr = 400
+    top = [(w - h, 520), (w - h, yt - c), (w - h - c, yt), (h + c, yt), (h, yt - c), (h, yr - c)]
+    bowl = octo(h, yb, w - h, yr, c)
+    G["6"] = Glyph(w, [(top, S), (bowl, S)],
+                   pads=[(0, (w / 2, yt), "r"), (0, (h, 500), "T"), (1, (w - h, (yb + yr) / 2), "R"),
+                         (1, (w / 2, yb), "r")])
 
-    # 7
-    w = 520
-    pth = [(0, yt), (w - h, yt), (210, -40)]
-    G["7"] = Glyph(w, [(pth, S)], pads=[(0, 0.2, "H"), (0, 0.66, "H")])
+    # 7 ---------------------------------------------------------------
+    w = 470
+    pth = [(0, yt), (w - h, yt), (185, -40)]
+    G["7"] = Glyph(w, [(pth, S)], pads=[(0, (w / 2 - 30, yt), "H"), (0, 0.64, "H")])
 
-    # 8
-    w = 540
+    # 8 ---------------------------------------------------------------
+    w = 470
     ym = 392
-    G["8"] = Glyph(w, [(octo(h + 18, ym, w - h - 18, yt, 60), S - 14), (octo(h, yb, w - h, ym, 66), S)],
-                   pads=[(0, 0.375, "r"), (1, 0.375, "R"), (1, 0.875, "r"), (0, 0.875, "R")])
+    top = octo(h + 15, ym, w - h - 15, yt, 66)
+    bot = octo(h, yb, w - h, ym, 72)
+    G["8"] = Glyph(w, [(top, S - 12), (bot, S)],
+                   pads=[(0, (w / 2, yt), "T"), (0, (w - h - 15, (ym + yt) / 2), "r"),
+                         (1, (w - h, (yb + ym) / 2), "R"), (1, (w / 2, yb), "T"),
+                         (0, (w / 2, ym), "r")])
 
-    # 9
-    w = 540
-    yr = 315
-    pth = [(w - h, yt - 1), (w - h, yb + c), (w - h - c, yb), (h + c, yb), (h, yb + c), (h, 190)]
-    G["9"] = Glyph(w, [(pth, S), (qbox(h, yr, w - h, yt, c), S)],
-                   traces=[pth, qbox(h, yr, w - h, yt, c)],
-                   pads=[(1, 0.45, "R"), (0, 0.15, "R"), (1, 0.08, "O")])
+    # 9 ---------------------------------------------------------------
+    w = 470
+    yr = 320
+    ring = octo(h, yr, w - h, yt, c)
+    tail = [(w - h, yr + c), (w - h, yb + c), (w - h - c, yb), (h + c, yb), (h, yb + c), (h, 200)]
+    G["9"] = Glyph(w, [(ring, S), (tail, S)],
+                   pads=[(0, (w / 2, yt), "r"), (0, (h, (yr + yt) / 2), "R"), (1, (w - h, 210), "R"),
+                         (1, (w / 2, yb), "r")])
     return G
 
 

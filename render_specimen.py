@@ -170,5 +170,28 @@ def render_specimen(out="dist/specimen.png"):
     print(f"Saved {out}")
 
 
+def render_numbers(out="dist/numbers.png"):
+    """Jersey number sheet: 01-10 in a 3-column grid."""
+    global W, H
+    W0, H0 = W, H
+    W, H = 1296, 1728
+    base = background().convert("RGBA")
+    d = ImageDraw.Draw(base)
+    circuit_decor(d)
+    d.text((W / 2, 160), "JERSEY NUMBER DESIGN", font=font(UI_BOLD, 76), fill=WHITE, anchor="mm")
+    d.text((W / 2, 235), "TECH & SOFTWARE ENGINEER STYLE (01\u201310)", font=font(UI_REG, 40),
+           fill=WHITE, anchor="mm")
+    f = font(TECH, 300)
+    for i in range(10):
+        col, row = i % 3, i // 3
+        cx = 260 + col * 388
+        y = 610 + row * 330
+        glow_text(base, (cx, y), f"{i + 1:02d}", f, CYAN, radius=9, strength=0.6, anchor="ms")
+    base.convert("RGB").save(out)
+    W, H = W0, H0
+    print(f"Saved {out}")
+
+
 if __name__ == "__main__":
     render_specimen()
+    render_numbers()
