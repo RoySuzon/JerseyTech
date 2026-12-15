@@ -1,12 +1,18 @@
 """
-Builds the Jersey Tech font family from glyph_data.py:
+Builds the Jersey Tech font family.
+
+Letters, symbols, code ligatures and icons come from traced_glyphs.json, made by
+tools/trace_reference.py from the reference sheets in reference/. Numerals come
+from the measured outlines in glyph_data.py.
 
   dist/JerseyTech-Regular.ttf / .otf   circuit-board inline style (matches specimen)
   dist/JerseyTech-Solid.ttf   / .otf   solid jersey silhouettes (for body / sample text)
 """
 
+import json
 from pathlib import Path
 from shapely.geometry import Polygon, MultiPolygon
+from shapely.ops import unary_union
 from shapely.geometry.polygon import orient
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -14,8 +20,7 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 
 from glyph_data import (
-    build_uppercase, build_lowercase, build_numerals, build_symbols,
-    stylize, octo, stroke, UC_STYLE, LC_STYLE, NUM_STYLE, CAP_H, X_H, DESC,
+    build_numerals, build_symbols, stylize, octo, stroke, NUM_STYLE, CAP_H,
 )
 from shapely import affinity
 
@@ -23,6 +28,7 @@ UPM = 1000
 ASCENDER = 900
 DESCENDER = -260
 SB = 42  # side bearing each side
+X_H = 564  # x-height of the traced lowercase
 
 SYMBOL_UNICODE = {
     "exclam": "!", "at": "@", "numbersign": "#", "dollar": "$", "percent": "%",
@@ -37,13 +43,50 @@ SYMBOL_UNICODE = {
 NUM_NAMES = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
              "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine"}
 
+TRACED = Path(__file__).with_name("traced_glyphs.json")
+
+# Icons from the reference sheet. Those without a standard code point go in the
+# Private Use Area.
+ICON_UNICODE = {
+    "icon_command": 0x2318, "icon_terminal": 0xE000, "icon_gear": 0x2699,
+    "icon_bolt": 0x26A1, "icon_hexagon": 0x2B21, "icon_key": 0x1F511,
+    "icon_option": 0x2325, "icon_branch": 0xE001, "icon_chip": 0xE002,
+    "icon_star": 0x2605,
+}
+
+# Code ligatures: glyph name -> component glyphs, longest sequences first.
+LIGATURES = {
+    "lig_tag": ["less", "slash", "greater"],
+    "lig_neq": ["exclam", "equal"],
+    "lig_eqeq": ["equal", "equal"],
+    "lig_eqgt": ["equal", "greater"],
+    "lig_arrow": ["hyphen", "greater"],
+    "lig_plusplus": ["plus", "plus"],
+    "lig_minusminus": ["hyphen", "hyphen"],
+    "lig_andand": ["ampersand", "ampersand"],
+    "lig_oror": ["bar", "bar"],
+    "lig_pluseq": ["plus", "equal"],
+    "lig_minuseq": ["hyphen", "equal"],
+}
+
 FEATURE_CODE = """
 languagesystem DFLT dflt;
 languagesystem latn dflt;
 feature liga {
-    sub hyphen greater by arrow_right.liga;
-} liga;
+""" + "".join(f"    sub {' '.join(c)} by {n};\n" for n, c in LIGATURES.items()) + """} liga;
 """
+
+
+def traced_geom(polys):
+    """[[exterior, hole, ...], ...] from traced_glyphs.json -> shapely geometry."""
+    parts = []
+    for rings in polys:
+        if len(rings[0]) < 3:
+            continue
+        p = Polygon(rings[0], [r for r in rings[1:] if len(r) >= 3]).buffer(0)
+        if not p.is_empty:
+            parts.append(p)
+    return unary_union(parts) if parts else Polygon()
 
 
 def iter_polygons(geom):
@@ -95,18 +138,40 @@ def collect(style_mode):
         sb = SB if g.sb is None else g.sb
         out[name] = (g.w + 2 * sb, affinity.translate(geom, sb), uni)
 
-    for ch, g in build_uppercase().items():
-        add(ch, g, UC_STYLE, (0, CAP_H), ord(ch))
-    for ch, g in build_lowercase().items():
-        add(ch, g, LC_STYLE, (0, 760), ord(ch))
     for ch, g in build_numerals().items():
         add(NUM_NAMES[ch], g, NUM_STYLE, (0, CAP_H), ord(ch))
-    for name, (w, geom) in build_symbols().items():
-        uni = ord(SYMBOL_UNICODE[name]) if name in SYMBOL_UNICODE else None
-        if name == "space":
-            out[name] = (w, geom, uni)
-        else:
-            out[name] = (w + 2 * SB, affinity.translate(geom, SB), uni)
+    out["space"] = (build_symbols()["space"][0], Polygon(), 0x20)
+
+    traced = json.loads(TRACED.read_text(encoding="utf-8"))
+
+    def add_traced(name, key, uni, advance=None):
+        t = traced[key]
+        solid = style_mode == "solid" and t["solid"] and not key.startswith("icon_")
+        geom = traced_geom(t["solid"] if solid else t["tech"])
+        polys = list(iter_polygons(geom))
+        if polys:   # drop stray specks picked up from a neighbour's glow
+            big = max(p.area for p in polys)
+            main = unary_union([p for p in polys if p.area > 0.05 * big])
+            geom = unary_union([p for p in polys if p.area > 0.05 * big or p.distance(main) < 20])
+        if solid:   # drop hairline leftovers of the thin outer contour
+            geom = unary_union([p for p in iter_polygons(geom) if p.area / p.length > 6])
+        adv = round(t["w"] + 2 * SB)
+        dx = SB
+        if advance is not None and advance > adv:
+            dx += (advance - adv) / 2   # centre the ligature over its components
+            adv = advance
+        out[name] = (adv, affinity.translate(geom, dx), uni)
+
+    for key in traced:
+        if len(key) == 1:
+            add_traced(key, key, ord(key))
+        elif key in SYMBOL_UNICODE:
+            add_traced(key, key, ord(SYMBOL_UNICODE[key]))
+        elif key in ICON_UNICODE:
+            add_traced(key, key, ICON_UNICODE[key])
+    for name, comps in LIGATURES.items():
+        add_traced(name, name, None, sum(out[c][0] for c in comps))
+    add_traced("arrowright", "lig_arrow", 0x2192)
     return out
 
 
@@ -140,7 +205,8 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
                # Declare Latin support so Word and other Windows apps use the font
                # for Latin text instead of substituting a fallback font.
                ulUnicodeRange1=1,             # Basic Latin
-               ulUnicodeRange2=1 << 5,        # Arrows (U+2192)
+               # Arrows, Misc Technical, Misc Symbols, non-BMP, Private Use
+               ulUnicodeRange2=(1 << 5) | (1 << 13) | (1 << 14) | (1 << 25) | (1 << 28),
                ulCodePageRange1=1,            # Latin 1 (cp1252)
                fsSelection=1 << 6,            # REGULAR
                achVendID="RSZN")
