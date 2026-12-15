@@ -17,6 +17,7 @@ from glyph_data import (
     build_uppercase, build_lowercase, build_numerals, build_symbols,
     stylize, octo, stroke, UC_STYLE, LC_STYLE, NUM_STYLE, CAP_H, X_H, DESC,
 )
+from shapely import affinity
 
 UPM = 1000
 ASCENDER = 900
@@ -86,12 +87,13 @@ def collect(style_mode):
     """style_mode: 'tech' or 'solid'. Returns {glyph_name: (advance, geom, unicode)}."""
     out = {}
     notdef = stroke(octo(30, 30, 430, CAP_H - 30, 50), 50)
-    out[".notdef"] = (540, notdef, None)
+    out[".notdef"] = (540, affinity.translate(notdef, SB), None)
 
     def add(name, g, st, clip, uni):
         sil = g.silhouette(clip)
         geom = stylize(g, sil, st) if style_mode == "tech" else sil
-        out[name] = (g.w + 2 * SB, geom, uni)
+        sb = SB if g.sb is None else g.sb
+        out[name] = (g.w + 2 * sb, affinity.translate(geom, sb), uni)
 
     for ch, g in build_uppercase().items():
         add(ch, g, UC_STYLE, (0, CAP_H), ord(ch))
@@ -101,8 +103,10 @@ def collect(style_mode):
         add(NUM_NAMES[ch], g, NUM_STYLE, (0, CAP_H), ord(ch))
     for name, (w, geom) in build_symbols().items():
         uni = ord(SYMBOL_UNICODE[name]) if name in SYMBOL_UNICODE else None
-        adv = w if name == "space" else w + 2 * SB
-        out[name] = (adv, geom, uni)
+        if name == "space":
+            out[name] = (w, geom, uni)
+        else:
+            out[name] = (w + 2 * SB, affinity.translate(geom, SB), uni)
     return out
 
 
@@ -112,8 +116,7 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
     cmap = {u: n for n, (_, _, u) in glyphs.items() if u is not None}
     metrics = {}
     for n, (adv, geom, _) in glyphs.items():
-        dx = 0 if n == "space" else SB
-        lsb = 0 if (geom is None or geom.is_empty) else round(geom.bounds[0]) + dx
+        lsb = 0 if (geom is None or geom.is_empty) else round(geom.bounds[0])
         metrics[n] = (adv, lsb)
 
     names = {
@@ -151,14 +154,14 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
             tt = {}
             for n in order:
                 pen = TTGlyphPen(None)
-                draw_geom(pen, glyphs[n][1], 0 if n == "space" else SB, True)
+                draw_geom(pen, glyphs[n][1], 0, True)
                 tt[n] = pen.glyph()
             fb.setupGlyf(tt)
         else:
             cs = {}
             for n in order:
                 pen = T2CharStringPen(glyphs[n][0], None)
-                draw_geom(pen, glyphs[n][1], 0 if n == "space" else SB, False)
+                draw_geom(pen, glyphs[n][1], 0, False)
                 cs[n] = pen.getCharString()
             fb.setupCFF(psName=ps_name, fontInfo={"FullName": names["fullName"]},
                         charStringsDict=cs, privateDict={})

@@ -181,7 +181,7 @@ def render_numbers(out="dist/numbers.png"):
     d.text((W / 2, 160), "JERSEY NUMBER DESIGN", font=font(UI_BOLD, 76), fill=WHITE, anchor="mm")
     d.text((W / 2, 235), "TECH & SOFTWARE ENGINEER STYLE (01\u201310)", font=font(UI_REG, 40),
            fill=WHITE, anchor="mm")
-    f = font(TECH, 300)
+    f = font(TECH, 330)
     for i in range(10):
         col, row = i % 3, i // 3
         cx = 260 + col * 388
