@@ -47,3 +47,9 @@ python render_specimen.py     # writes dist/specimen.png
 ## Metrics
 
 1000 UPM · cap height 720 · x-height 510 · ascender 740 · descender −210
+
+## License
+
+Jersey Tech is licensed under the [SIL Open Font License, Version 1.1](OFL.txt).
+You can use, modify and redistribute the fonts freely, including in commercial work;
+the fonts just can't be sold on their own.
