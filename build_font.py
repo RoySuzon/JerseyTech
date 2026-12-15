@@ -133,7 +133,14 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
     }
     os2 = dict(sTypoAscender=ASCENDER, sTypoDescender=DESCENDER, sTypoLineGap=0,
                usWinAscent=ASCENDER, usWinDescent=-DESCENDER,
-               sCapHeight=CAP_H, sxHeight=X_H, usWeightClass=weight)
+               sCapHeight=CAP_H, sxHeight=X_H, usWeightClass=weight,
+               # Declare Latin support so Word and other Windows apps use the font
+               # for Latin text instead of substituting a fallback font.
+               ulUnicodeRange1=1,             # Basic Latin
+               ulUnicodeRange2=1 << 5,        # Arrows (U+2192)
+               ulCodePageRange1=1,            # Latin 1 (cp1252)
+               fsSelection=1 << 6,            # REGULAR
+               achVendID="RSZN")
 
     results = []
     for ttf in (True, False):
