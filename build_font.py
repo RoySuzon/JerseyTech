@@ -27,7 +27,27 @@ from shapely import affinity
 UPM = 1000
 ASCENDER = 900
 DESCENDER = -260
+VERSION = "1.200"
 SB = 42  # side bearing each side
+
+# Light styles are derived from the two drawn styles by thinning the outlines.
+THIN = dict(join_style="mitre", mitre_limit=5.0)
+LIGHT_TRIM = 4          # Light: circuit lines lose this much on each side
+SOLID_LIGHT_TRIM = 28   # Solid Light: solid strokes lose this much on each side
+OUTLINE_WIDTH = 18      # Outline: width of the contour line
+
+
+def lighten(mode, geom, icon=False):
+    """Turn a Regular ('tech') or Solid geometry into one of the light styles."""
+    if geom.is_empty or mode in ("tech", "solid"):
+        return geom
+    if mode == "light" or icon:
+        return geom.buffer(-LIGHT_TRIM, **THIN).buffer(0)
+    if mode == "solid_light":
+        return geom.buffer(-SOLID_LIGHT_TRIM, **THIN).buffer(0)
+    if mode == "outline":
+        return geom.difference(geom.buffer(-OUTLINE_WIDTH, **THIN)).buffer(0)
+    raise ValueError(mode)
 X_H = 564  # x-height of the traced lowercase
 
 SYMBOL_UNICODE = {
@@ -127,14 +147,18 @@ def draw_geom(pen, geom, dx, ttf):
 
 
 def collect(style_mode):
-    """style_mode: 'tech' or 'solid'. Returns {glyph_name: (advance, geom, unicode)}."""
+    """style_mode: 'tech', 'solid', 'light', 'solid_light' or 'outline'.
+
+    Returns {glyph_name: (advance, geom, unicode)}.
+    """
+    drawn = "tech" if style_mode in ("tech", "light") else "solid"
     out = {}
     notdef = stroke(octo(30, 30, 430, CAP_H - 30, 50), 50)
     out[".notdef"] = (540, affinity.translate(notdef, SB), None)
 
     def add(name, g, st, clip, uni):
         sil = g.silhouette(clip)
-        geom = stylize(g, sil, st) if style_mode == "tech" else sil
+        geom = lighten(style_mode, stylize(g, sil, st) if drawn == "tech" else sil)
         sb = SB if g.sb is None else g.sb
         out[name] = (g.w + 2 * sb, affinity.translate(geom, sb), uni)
 
@@ -146,7 +170,8 @@ def collect(style_mode):
 
     def add_traced(name, key, uni, advance=None):
         t = traced[key]
-        solid = style_mode == "solid" and t["solid"] and not key.startswith("icon_")
+        icon = key.startswith("icon_")
+        solid = drawn == "solid" and t["solid"] and not icon
         geom = traced_geom(t["solid"] if solid else t["tech"])
         polys = list(iter_polygons(geom))
         if polys:   # drop stray specks picked up from a neighbour's glow
@@ -155,6 +180,7 @@ def collect(style_mode):
             geom = unary_union([p for p in polys if p.area > 0.05 * big or p.distance(main) < 20])
         if solid:   # drop hairline leftovers of the thin outer contour
             geom = unary_union([p for p in iter_polygons(geom) if p.area / p.length > 6])
+        geom = lighten(style_mode, geom, icon)
         adv = round(t["w"] + 2 * SB)
         dx = SB
         if advance is not None and advance > adv:
@@ -175,7 +201,7 @@ def collect(style_mode):
     return out
 
 
-def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
+def build_one(out_dir, style_mode, family, style_name, ps_name, weight, description):
     glyphs = collect(style_mode)
     order = [".notdef", "space"] + [g for g in glyphs if g not in (".notdef", "space")]
     cmap = {u: n for n, (_, _, u) in glyphs.items() if u is not None}
@@ -187,11 +213,13 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
     names = {
         "familyName": family,
         "styleName": style_name,
-        "uniqueFontIdentifier": f"{ps_name}-1.100",
+        "uniqueFontIdentifier": f"{ps_name}-{VERSION}",
         "fullName": f"{family} {style_name}",
         "psName": ps_name,
-        "version": "Version 1.100",
-        "description": "Athletic jersey block typeface with circuit-board inline traces.",
+        "version": f"Version {VERSION}",
+        "description": description,
+        "typographicFamily": "Jersey Tech",
+        "typographicSubfamily": family.replace("Jersey Tech", "").strip() or "Regular",
         "copyright": "Copyright (c) 2026 Goutom Roy (https://github.com/RoySuzon/JerseyTech)",
         "designer": "Goutom Roy",
         "manufacturer": "Goutom Roy",
@@ -240,6 +268,7 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
         fb.setupNameTable(names)
         fb.setupOS2(**os2)
         fb.setupPost()
+        fb.font["head"].fontRevision = float(VERSION)
         if ttf:
             fb.setupMaxp()
         addOpenTypeFeaturesFromString(fb.font, FEATURE_CODE)
@@ -252,8 +281,20 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
 
 def build_fonts(out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
-    build_one(out_dir, "tech", "Jersey Tech", "Regular", "JerseyTech-Regular", 700)
-    build_one(out_dir, "solid", "Jersey Tech Solid", "Regular", "JerseyTech-Solid", 800)
+    styles = [
+        ("tech", "Jersey Tech", "JerseyTech-Regular", 700,
+         "Athletic jersey block typeface with circuit-board inline traces."),
+        ("light", "Jersey Tech Light", "JerseyTech-Light", 300,
+         "Jersey Tech with thinner circuit-board lines."),
+        ("solid", "Jersey Tech Solid", "JerseyTech-Solid", 800,
+         "Solid athletic jersey block letters."),
+        ("solid_light", "Jersey Tech Solid Light", "JerseyTech-SolidLight", 300,
+         "Solid athletic jersey block letters with thin strokes."),
+        ("outline", "Jersey Tech Outline", "JerseyTech-Outline", 400,
+         "Hollow outline of the solid jersey letters."),
+    ]
+    for mode, family, ps_name, weight, description in styles:
+        build_one(out_dir, mode, family, "Regular", ps_name, weight, description)
 
 
 if __name__ == "__main__":

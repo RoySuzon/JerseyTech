@@ -13,7 +13,10 @@ apparel, posters and developer-themed branding.
 | File | Style |
 |---|---|
 | `dist/JerseyTech-Regular.otf` / `.ttf` | Circuit-board inline style |
+| `dist/JerseyTech-Light.otf` / `.ttf` | Circuit-board style with thinner lines |
 | `dist/JerseyTech-Solid.otf` / `.ttf` | Solid jersey silhouettes |
+| `dist/JerseyTech-SolidLight.otf` / `.ttf` | Solid jersey letters with thin strokes |
+| `dist/JerseyTech-Outline.otf` / `.ttf` | Hollow outline of the solid letters |
 
 ### Character set
 
@@ -51,7 +54,8 @@ python render_specimen.py     # writes dist/specimen.png
   and a solid silhouette with the counters cut out.
 - `glyph_data.py` holds the numerals as outlines measured from the jersey number sheet.
 - `build_font.py` turns the geometry into TrueType (`glyf`) and OpenType CFF outlines
-  with fontTools and builds both the Regular and Solid families.
+  with fontTools and builds all five styles. Light, Solid Light and Outline are made from
+  Regular and Solid by thinning the outlines.
 - `render_specimen.py` renders the poster specimen sheet and the 01–10 jersey number sheet.
 
 ## Metrics
