@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local backups
+backup_v1/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
