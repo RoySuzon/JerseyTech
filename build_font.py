@@ -1,5 +1,8 @@
 """
-Builds JerseyTech-Regular.ttf and JerseyTech-Regular.otf from glyph_data.py.
+Builds the Jersey Tech font family from glyph_data.py:
+
+  dist/JerseyTech-Regular.ttf / .otf   circuit-board inline style (matches specimen)
+  dist/JerseyTech-Solid.ttf   / .otf   solid jersey silhouettes (for body / sample text)
 """
 
 from pathlib import Path
@@ -11,261 +14,160 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 
 from glyph_data import (
-    build_uppercase,
-    build_lowercase,
-    build_numerals,
-    build_symbols,
-    stylize_tech,
-    stylize_outline_only,
-    chamfer_ring,
+    build_uppercase, build_lowercase, build_numerals, build_symbols,
+    stylize, octo, stroke, UC_STYLE, LC_STYLE, NUM_STYLE, CAP_H, X_H, DESC,
 )
 
-
 UPM = 1000
-ASCENDER = 820
-DESCENDER = -200
-CAP_HEIGHT = 720
-X_HEIGHT = 510
-LSB = 45
-RSB = 45
+ASCENDER = 900
+DESCENDER = -260
+SB = 42  # side bearing each side
 
-
-CHAR_TO_GLYPH_NAME = {
-    "!": "exclam",
-    "@": "at",
-    "#": "numbersign",
-    "$": "dollar",
-    "%": "percent",
-    "^": "asciicircum",
-    "&": "ampersand",
-    "*": "asterisk",
-    "(": "parenleft",
-    ")": "parenright",
-    "_": "underscore",
-    "+": "plus",
-    "-": "hyphen",
-    "=": "equal",
-    "[": "bracketleft",
-    "]": "bracketright",
-    "{": "braceleft",
-    "}": "braceright",
-    ";": "semicolon",
-    ":": "colon",
-    "'": "quotesingle",
-    '"': "quotedbl",
-    ",": "comma",
-    ".": "period",
-    "<": "less",
-    ">": "greater",
-    "/": "slash",
-    "?": "question",
-    "|": "bar",
-    "\\": "backslash",
-    "~": "asciitilde",
-    "`": "grave",
-    " ": "space",
+SYMBOL_UNICODE = {
+    "exclam": "!", "at": "@", "numbersign": "#", "dollar": "$", "percent": "%",
+    "asciicircum": "^", "ampersand": "&", "asterisk": "*", "parenleft": "(",
+    "parenright": ")", "underscore": "_", "plus": "+", "hyphen": "-", "equal": "=",
+    "bracketleft": "[", "bracketright": "]", "braceleft": "{", "braceright": "}",
+    "semicolon": ";", "colon": ":", "quotesingle": "'", "quotedbl": '"', "comma": ",",
+    "period": ".", "less": "<", "greater": ">", "slash": "/", "question": "?",
+    "bar": "|", "backslash": "\\", "asciitilde": "~", "grave": "`", "space": " ",
+    "arrowright": "→",
 }
+NUM_NAMES = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
+             "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine"}
+
+FEATURE_CODE = """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+feature liga {
+    sub hyphen greater by arrow_right.liga;
+} liga;
+"""
 
 
 def iter_polygons(geom):
-    """Yield valid non-empty Polygon objects from any Shapely geometry."""
     if geom is None or geom.is_empty:
         return
     if isinstance(geom, Polygon):
         if geom.area > 1.0:
             yield geom
-    elif isinstance(geom, MultiPolygon):
-        for g in geom.geoms:
-            if g.area > 1.0:
-                yield g
-    elif hasattr(geom, "geoms"):
+    elif isinstance(geom, MultiPolygon) or hasattr(geom, "geoms"):
         for g in geom.geoms:
             yield from iter_polygons(g)
 
 
-def draw_ring_to_pen(pen, coords, shift_x=0.0):
-    """Draw a closed linear ring (without duplicate endpoint) into a fontTools Pen."""
-    pts = [(round(x + shift_x), round(y)) for x, y in coords[:-1]]
-    # Remove consecutive duplicate points after rounding
-    cleaned = []
+def draw_ring(pen, coords, dx):
+    pts = [(round(x + dx), round(y)) for x, y in coords[:-1]]
+    out = []
     for p in pts:
-        if not cleaned or cleaned[-1] != p:
-            cleaned.append(p)
-    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1]:
-        cleaned.pop()
-    if len(cleaned) < 3:
+        if not out or out[-1] != p:
+            out.append(p)
+    while len(out) >= 2 and out[0] == out[-1]:
+        out.pop()
+    if len(out) < 3:
         return
-    pen.moveTo(cleaned[0])
-    for p in cleaned[1:]:
+    pen.moveTo(out[0])
+    for p in out[1:]:
         pen.lineTo(p)
     pen.closePath()
 
 
-def geom_to_tt_glyph(geom, shift_x=0.0):
-    """Convert Shapely geometry to TrueType TTGlyph (clockwise outer, CCW holes)."""
-    pen = TTGlyphPen(None)
+def draw_geom(pen, geom, dx, ttf):
+    sign = -1.0 if ttf else 1.0
     for poly in iter_polygons(geom):
-        p_tt = orient(poly, sign=-1.0)
-        draw_ring_to_pen(pen, list(p_tt.exterior.coords), shift_x)
-        for interior in p_tt.interiors:
-            if Polygon(interior).area > 1.0:
-                draw_ring_to_pen(pen, list(interior.coords), shift_x)
-    return pen.glyph()
+        p = orient(poly, sign=sign)
+        draw_ring(pen, list(p.exterior.coords), dx)
+        for ring in p.interiors:
+            if Polygon(ring).area > 1.0:
+                draw_ring(pen, list(ring.coords), dx)
 
 
-def geom_to_cff_charstring(geom, advance_width, shift_x=0.0):
-    """Convert Shapely geometry to CFF T2CharString (CCW outer, CW holes)."""
-    pen = T2CharStringPen(advance_width, None)
-    for poly in iter_polygons(geom):
-        p_cff = orient(poly, sign=1.0)
-        draw_ring_to_pen(pen, list(p_cff.exterior.coords), shift_x)
-        for interior in p_cff.interiors:
-            if Polygon(interior).area > 1.0:
-                draw_ring_to_pen(pen, list(interior.coords), shift_x)
-    return pen.getCharString()
+def collect(style_mode):
+    """style_mode: 'tech' or 'solid'. Returns {glyph_name: (advance, geom, unicode)}."""
+    out = {}
+    notdef = stroke(octo(30, 30, 430, CAP_H - 30, 50), 50)
+    out[".notdef"] = (540, notdef, None)
+
+    def add(name, g, st, clip, uni):
+        sil = g.silhouette(clip)
+        geom = stylize(g, sil, st) if style_mode == "tech" else sil
+        out[name] = (g.w + 2 * SB, geom, uni)
+
+    for ch, g in build_uppercase().items():
+        add(ch, g, UC_STYLE, (0, CAP_H), ord(ch))
+    for ch, g in build_lowercase().items():
+        add(ch, g, LC_STYLE, (0, 760), ord(ch))
+    for ch, g in build_numerals().items():
+        add(NUM_NAMES[ch], g, NUM_STYLE, (0, CAP_H), ord(ch))
+    for name, (w, geom) in build_symbols().items():
+        uni = ord(SYMBOL_UNICODE[name]) if name in SYMBOL_UNICODE else None
+        adv = w if name == "space" else w + 2 * SB
+        out[name] = (adv, geom, uni)
+    return out
 
 
-def collect_all_glyphs():
-    """Build final stylized geometry and metrics for every glyph."""
-    all_glyphs = {}  # glyph_name -> (advance_width, geom, unicode_int_or_None)
+def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
+    glyphs = collect(style_mode)
+    order = [".notdef", "space"] + [g for g in glyphs if g not in (".notdef", "space")]
+    cmap = {u: n for n, (_, _, u) in glyphs.items() if u is not None}
+    metrics = {}
+    for n, (adv, geom, _) in glyphs.items():
+        dx = 0 if n == "space" else SB
+        lsb = 0 if (geom is None or geom.is_empty) else round(geom.bounds[0]) + dx
+        metrics[n] = (adv, lsb)
 
-    # .notdef
-    notdef_geom = chamfer_ring(40, 0, 440, CAP_HEIGHT, 60, 30, 14)
-    all_glyphs[".notdef"] = (520, notdef_geom, None)
-
-    # Uppercase A-Z
-    for ch, (w, solid, lines, nodes) in build_uppercase().items():
-        geom = stylize_tech(solid, lines, nodes, frame_w=19.0, moat_w=17.0, trace_r=8.5, node_r=16.5)
-        all_glyphs[ch] = (w + LSB + RSB, geom, ord(ch))
-
-    # Lowercase a-z
-    for ch, (w, solid, lines, nodes) in build_lowercase().items():
-        geom = stylize_tech(solid, lines, nodes, frame_w=17.0, moat_w=15.0, trace_r=7.5, node_r=14.0)
-        all_glyphs[ch] = (w + LSB + RSB, geom, ord(ch))
-
-    # Numerals 0-9
-    num_names = {
-        "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
-        "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+    names = {
+        "familyName": family,
+        "styleName": style_name,
+        "uniqueFontIdentifier": f"{ps_name}-1.100",
+        "fullName": f"{family} {style_name}",
+        "psName": ps_name,
+        "version": "Version 1.100",
+        "description": "Athletic jersey block typeface with circuit-board inline traces.",
     }
-    for ch, (w, solid, lines, nodes) in build_numerals().items():
-        geom = stylize_tech(solid, lines, nodes, frame_w=19.0, moat_w=17.0, trace_r=8.5, node_r=16.5)
-        all_glyphs[num_names[ch]] = (w + LSB + RSB, geom, ord(ch))
+    os2 = dict(sTypoAscender=ASCENDER, sTypoDescender=DESCENDER, sTypoLineGap=0,
+               usWinAscent=ASCENDER, usWinDescent=-DESCENDER,
+               sCapHeight=CAP_H, sxHeight=X_H, usWeightClass=weight)
 
-    # Symbols & Ligatures
-    rev_sym_unicode = {v: ord(k) for k, v in CHAR_TO_GLYPH_NAME.items()}
-    for gname, (w, solid, mode) in build_symbols().items():
-        if solid is None:
-            geom = None
-        elif mode == "outline":
-            geom = stylize_outline_only(solid, frame_w=18.0)
+    results = []
+    for ttf in (True, False):
+        fb = FontBuilder(UPM, isTTF=ttf)
+        fb.setupGlyphOrder(order)
+        fb.setupCharacterMap(cmap)
+        if ttf:
+            tt = {}
+            for n in order:
+                pen = TTGlyphPen(None)
+                draw_geom(pen, glyphs[n][1], 0 if n == "space" else SB, True)
+                tt[n] = pen.glyph()
+            fb.setupGlyf(tt)
         else:
-            geom = solid
-        adv = w if gname == "space" else (w + LSB + RSB)
-        all_glyphs[gname] = (adv, geom, rev_sym_unicode.get(gname))
-
-    return all_glyphs
-
-
-FEATURE_CODE = """
-languagesystem DFLT dflt;
-languagesystem latn dflt;
-
-feature liga {
-    sub less slash greater by tag_close.liga;
-    sub hyphen greater by arrow_right.liga;
-    sub equal greater by fat_arrow.liga;
-    sub exclam equal by not_equal.liga;
-    sub equal equal by equal_equal.liga;
-} liga;
-"""
+            cs = {}
+            for n in order:
+                pen = T2CharStringPen(glyphs[n][0], None)
+                draw_geom(pen, glyphs[n][1], 0 if n == "space" else SB, False)
+                cs[n] = pen.getCharString()
+            fb.setupCFF(psName=ps_name, fontInfo={"FullName": names["fullName"]},
+                        charStringsDict=cs, privateDict={})
+        fb.setupHorizontalMetrics(metrics)
+        fb.setupHorizontalHeader(ascent=ASCENDER, descent=DESCENDER)
+        fb.setupNameTable(names)
+        fb.setupOS2(**os2)
+        fb.setupPost()
+        if ttf:
+            fb.setupMaxp()
+        addOpenTypeFeaturesFromString(fb.font, FEATURE_CODE)
+        path = out_dir / f"{ps_name}.{'ttf' if ttf else 'otf'}"
+        fb.save(str(path))
+        results.append(path)
+        print(f"Built {path} ({path.stat().st_size:,} bytes, {len(order)} glyphs)")
+    return results
 
 
 def build_fonts(out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
-    glyphs = collect_all_glyphs()
-    glyph_order = [".notdef", "space"] + [g for g in glyphs if g not in (".notdef", "space")]
-
-    cmap = {code: gname for gname, (_, _, code) in glyphs.items() if code is not None}
-    metrics = {}
-    for gname, (adv, geom, _) in glyphs.items():
-        if geom is None or geom.is_empty:
-            metrics[gname] = (adv, 0)
-        else:
-            minx = round(geom.bounds[0]) + LSB
-            metrics[gname] = (adv, minx)
-
-    name_strings = {
-        "familyName": "Jersey Tech",
-        "styleName": "Regular",
-        "uniqueFontIdentifier": "JerseyTech-Regular-1.000",
-        "fullName": "Jersey Tech Regular",
-        "psName": "JerseyTech-Regular",
-        "version": "Version 1.000",
-        "description": "Athletic jersey block typeface with tech circuit-board inline traces and coding ligatures.",
-    }
-
-    # 1. Build TrueType (.ttf)
-    fb_ttf = FontBuilder(UPM, isTTF=True)
-    fb_ttf.setupGlyphOrder(glyph_order)
-    fb_ttf.setupCharacterMap(cmap)
-    tt_glyphs = {
-        gname: geom_to_tt_glyph(glyphs[gname][1], shift_x=(0.0 if gname == "space" else LSB))
-        for gname in glyph_order
-    }
-    fb_ttf.setupGlyf(tt_glyphs)
-    fb_ttf.setupHorizontalMetrics(metrics)
-    fb_ttf.setupHorizontalHeader(ascent=ASCENDER, descent=DESCENDER)
-    fb_ttf.setupNameTable(name_strings)
-    fb_ttf.setupOS2(
-        sTypoAscender=ASCENDER,
-        sTypoDescender=DESCENDER,
-        sCapHeight=CAP_HEIGHT,
-        sxHeight=X_HEIGHT,
-        usWeightClass=700,
-    )
-    fb_ttf.setupPost()
-    fb_ttf.setupMaxp()
-    addOpenTypeFeaturesFromString(fb_ttf.font, FEATURE_CODE)
-    ttf_path = out_dir / "JerseyTech-Regular.ttf"
-    fb_ttf.save(str(ttf_path))
-
-    # 2. Build OpenType CFF (.otf)
-    fb_otf = FontBuilder(UPM, isTTF=False)
-    fb_otf.setupGlyphOrder(glyph_order)
-    fb_otf.setupCharacterMap(cmap)
-    cff_charstrings = {
-        gname: geom_to_cff_charstring(
-            glyphs[gname][1],
-            glyphs[gname][0],
-            shift_x=(0.0 if gname == "space" else LSB),
-        )
-        for gname in glyph_order
-    }
-    fb_otf.setupCFF(
-        psName="JerseyTech-Regular",
-        fontInfo={"FullName": "Jersey Tech Regular", "Weight": "Bold"},
-        charStringsDict=cff_charstrings,
-        privateDict={"defaultWidthX": 500, "nominalWidthX": 0},
-    )
-    fb_otf.setupHorizontalMetrics(metrics)
-    fb_otf.setupHorizontalHeader(ascent=ASCENDER, descent=DESCENDER)
-    fb_otf.setupNameTable(name_strings)
-    fb_otf.setupOS2(
-        sTypoAscender=ASCENDER,
-        sTypoDescender=DESCENDER,
-        sCapHeight=CAP_HEIGHT,
-        sxHeight=X_HEIGHT,
-        usWeightClass=700,
-    )
-    fb_otf.setupPost()
-    addOpenTypeFeaturesFromString(fb_otf.font, FEATURE_CODE)
-    otf_path = out_dir / "JerseyTech-Regular.otf"
-    fb_otf.save(str(otf_path))
-
-    print(f"Built {ttf_path} ({ttf_path.stat().st_size} bytes)")
-    print(f"Built {otf_path} ({otf_path.stat().st_size} bytes)")
-    print(f"Total glyphs: {len(glyph_order)}")
+    build_one(out_dir, "tech", "Jersey Tech", "Regular", "JerseyTech-Regular", 700)
+    build_one(out_dir, "solid", "Jersey Tech Solid", "Regular", "JerseyTech-Solid", 800)
 
 
 if __name__ == "__main__":
