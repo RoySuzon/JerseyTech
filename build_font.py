@@ -124,7 +124,7 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
         "psName": ps_name,
         "version": "Version 1.100",
         "description": "Athletic jersey block typeface with circuit-board inline traces.",
-        "copyright": "Copyright (c) 2026 RoySuzon (https://github.com/RoySuzon/RoyFont)",
+        "copyright": "Copyright (c) 2026 RoySuzon (https://github.com/RoySuzon/JerseyTech)",
         "designer": "RoySuzon",
         "licenseDescription": ("This Font Software is licensed under the SIL Open Font License, "
                                "Version 1.1. This license is available with a FAQ at: "
