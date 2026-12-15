@@ -120,8 +120,8 @@ def render_specimen(out="dist/specimen.png"):
     section_tag(base, 125, 492, "UPPERCASE (A\u2013Z)", 835)
     section_tag(base, 915, 492, "LOWERCASE (a\u2013z)", 1625)
     d.line([(876, 600), (876, 1165)], fill=CYAN_DIM, width=2)
-    f_uc = font(TECH, 138)
-    f_lc = font(TECH, 158)
+    f_uc = font(TECH, 132)
+    f_lc = font(TECH, 130)
     uc = ["ABCDEFG", "HIJKLMN", "OPQRSTU", "VWXYZ"]
     lc = ["abcdefg", "hijklmn", "opqrstu", "vwxyz"]
     for i, (u, l) in enumerate(zip(uc, lc)):

@@ -20,7 +20,10 @@ apparel, posters and developer-themed branding.
 - Uppercase `A–Z`, lowercase `a–z`
 - Numerals `0–9` (double-line jersey numbers, slashed zero)
 - Symbols and punctuation: ``! @ # $ % ^ & * ( ) _ + - = [ ] { } ; : ' " , . < > / ? | \ ~ ` ``
-- Arrow `→` (U+2192); `->` becomes `→` through the `liga` feature
+- Code ligatures (`liga` feature): `</>` `!=` `==` `=>` `->` `++` `--` `&&` `||` `+=` `-=`
+- Arrow `→` (U+2192)
+- Icons: `⌘` U+2318, `⚙` U+2699, `⚡` U+26A1, `⬡` U+2B21, `🔑` U+1F511, `⌥` U+2325,
+  `★` U+2605, plus terminal `>_` U+E000, git branch U+E001 and chip U+E002 (Private Use Area)
 
 ## Building from source
 
@@ -33,22 +36,27 @@ python -m venv .venv
 pip install -r requirements.txt
 
 python build_font.py          # writes the fonts to dist/
+
+# only needed after changing a reference sheet in reference/
+pip install opencv-python-headless==5.1.0.95
+python tools/trace_reference.py   # rewrites traced_glyphs.json
 python render_specimen.py     # writes dist/specimen.png
 ```
 
 ## How it works
 
-- `glyph_data.py` describes every glyph as stroke skeletons (centre-lines with a width).
-  The solid silhouette is the union of the buffered strokes. The tech style draws the
-  silhouette's outline and runs circuit traces along the same centre-lines, so the traces
-  always sit in the middle of each stroke.
+- `reference/` holds the design sheets. `tools/trace_reference.py` traces every glyph on
+  them (letters, symbols, ligatures and icons) into vector outlines and saves them to
+  `traced_glyphs.json`. It saves two versions of each glyph: the full circuit-board drawing,
+  and a solid silhouette with the counters cut out.
+- `glyph_data.py` holds the numerals as outlines measured from the jersey number sheet.
 - `build_font.py` turns the geometry into TrueType (`glyf`) and OpenType CFF outlines
   with fontTools and builds both the Regular and Solid families.
 - `render_specimen.py` renders the poster specimen sheet and the 01–10 jersey number sheet.
 
 ## Metrics
 
-1000 UPM · cap height 720 · x-height 510 · ascender 740 · descender −210
+1000 UPM · cap height 720 · x-height 564 · ascender 900 · descender −260
 
 ## License
 
