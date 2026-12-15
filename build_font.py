@@ -192,8 +192,11 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
         "psName": ps_name,
         "version": "Version 1.100",
         "description": "Athletic jersey block typeface with circuit-board inline traces.",
-        "copyright": "Copyright (c) 2026 RoySuzon (https://github.com/RoySuzon/JerseyTech)",
-        "designer": "RoySuzon",
+        "copyright": "Copyright (c) 2026 Goutom Roy (https://github.com/RoySuzon/JerseyTech)",
+        "designer": "Goutom Roy",
+        "manufacturer": "Goutom Roy",
+        "designerURL": "https://github.com/RoySuzon",
+        "vendorURL": "https://github.com/RoySuzon/JerseyTech",
         "licenseDescription": ("This Font Software is licensed under the SIL Open Font License, "
                                "Version 1.1. This license is available with a FAQ at: "
                                "https://openfontlicense.org"),
@@ -209,6 +212,7 @@ def build_one(out_dir, style_mode, family, style_name, ps_name, weight):
                ulUnicodeRange2=(1 << 5) | (1 << 13) | (1 << 14) | (1 << 25) | (1 << 28),
                ulCodePageRange1=1,            # Latin 1 (cp1252)
                fsSelection=1 << 6,            # REGULAR
+               fsType=0,                      # installable: OFL allows full embedding
                achVendID="RSZN")
 
     results = []
