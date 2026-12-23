@@ -37,9 +37,16 @@ SOLID_LIGHT_TRIM = 28   # Solid Light: solid strokes lose this much on each side
 OUTLINE_WIDTH = 18      # Outline: width of the contour line
 
 
+def knockout(solid, tech):
+    """Fill style: the solid letter with the circuit drawing cut out of it."""
+    g = solid.difference(tech)
+    g = unary_union([p for p in iter_polygons(g) if p.area / p.length > 5])  # drop hairlines
+    return g if g.area > 0.3 * solid.area else solid
+
+
 def lighten(mode, geom, icon=False):
     """Turn a Regular ('tech') or Solid geometry into one of the light styles."""
-    if geom.is_empty or mode in ("tech", "solid"):
+    if geom.is_empty or mode in ("tech", "solid", "fill"):
         return geom
     if mode == "light" or icon:
         return geom.buffer(-LIGHT_TRIM, **THIN).buffer(0)
@@ -147,7 +154,7 @@ def draw_geom(pen, geom, dx, ttf):
 
 
 def collect(style_mode):
-    """style_mode: 'tech', 'solid', 'light', 'solid_light' or 'outline'.
+    """style_mode: 'tech', 'solid', 'light', 'solid_light', 'outline' or 'fill'.
 
     Returns {glyph_name: (advance, geom, unicode)}.
     """
@@ -158,7 +165,10 @@ def collect(style_mode):
 
     def add(name, g, st, clip, uni):
         sil = g.silhouette(clip)
-        geom = lighten(style_mode, stylize(g, sil, st) if drawn == "tech" else sil)
+        if style_mode == "fill":
+            geom = knockout(sil, stylize(g, sil, st))
+        else:
+            geom = lighten(style_mode, stylize(g, sil, st) if drawn == "tech" else sil)
         sb = SB if g.sb is None else g.sb
         out[name] = (g.w + 2 * sb, affinity.translate(geom, sb), uni)
 
@@ -180,6 +190,8 @@ def collect(style_mode):
             geom = unary_union([p for p in polys if p.area > 0.05 * big or p.distance(main) < 20])
         if solid:   # drop hairline leftovers of the thin outer contour
             geom = unary_union([p for p in iter_polygons(geom) if p.area / p.length > 6])
+        if style_mode == "fill" and solid:
+            geom = knockout(geom, traced_geom(t["tech"]))
         geom = lighten(style_mode, geom, icon)
         adv = round(t["w"] + 2 * SB)
         dx = SB
@@ -292,6 +304,8 @@ def build_fonts(out_dir: Path):
          "Solid athletic jersey block letters with thin strokes."),
         ("outline", "Jersey Tech Outline", "JerseyTech-Outline", 400,
          "Hollow outline of the solid jersey letters."),
+        ("fill", "Jersey Tech Fill", "JerseyTech-Fill", 800,
+         "Solid jersey letters with the circuit-board design cut out."),
     ]
     for mode, family, ps_name, weight, description in styles:
         build_one(out_dir, mode, family, "Regular", ps_name, weight, description)
